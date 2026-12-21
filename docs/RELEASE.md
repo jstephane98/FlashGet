@@ -16,7 +16,13 @@ npx tauri signer generate -w $env:USERPROFILE\.tauri\flashget.key
 
 ## 2. Préparer l'environnement
 
-ffmpeg et yt-dlp doivent être présents dans `src-tauri/bin/` avant de compiler (voir `src-tauri/bin/README.md`).
+ffmpeg et yt-dlp doivent être présents dans `src-tauri/bin/` avant de compiler. Récupérez-les avec le script, à chaque publication (il reprend la dernière version de yt-dlp) :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/windows/fetch-binaries.ps1
+```
+
+N'y déposez pas un autre ffmpeg à la main : le script installe une version précise, vérifiée par son empreinte, que le contrôle intelligent des applications de Windows 11 laisse s'exécuter. Un ffmpeg bloqué fait échouer toutes les conversions (voir `src-tauri/bin/README.md`).
 
 Dans PowerShell, à chaque session de publication (à saisir vous-même, sans les enregistrer dans un fichier du dépôt) :
 

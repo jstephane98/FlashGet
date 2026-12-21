@@ -91,9 +91,7 @@ FlashGet is free and built by one person. If it saves you time, you can [buy me 
 ### Prerequisites
 - [Node.js](https://nodejs.org/) 20 or newer.
 - [Rust](https://www.rust-lang.org/tools/install) (stable) and the [Tauri 2 prerequisites for Windows](https://v2.tauri.app/start/prerequisites/) (Microsoft C++ Build Tools, WebView2).
-- The two bundled programs, placed in `src-tauri/bin/` (they are not in the repository):
-  - `ffmpeg-x86_64-pc-windows-msvc.exe`: see [src-tauri/bin/README.md](src-tauri/bin/README.md);
-  - `yt-dlp-x86_64-pc-windows-msvc.exe`: the `yt-dlp.exe` from the [latest yt-dlp release](https://github.com/yt-dlp/yt-dlp/releases/latest), renamed.
+- The two bundled programs, ffmpeg and yt-dlp, in `src-tauri/bin/` (they are not in the repository). Fetch them with `powershell -ExecutionPolicy Bypass -File scripts/windows/fetch-binaries.ps1`; see [src-tauri/bin/README.md](src-tauri/bin/README.md).
 
 ### Commands
 

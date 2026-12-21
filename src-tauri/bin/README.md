@@ -1,41 +1,44 @@
-# ffmpeg sidecar binary
+# Sidecar binaries (ffmpeg, yt-dlp)
 
-This directory must contain the ffmpeg binary that is bundled as a **Tauri sidecar**
-(declared as `"externalBin": ["bin/ffmpeg"]` in `tauri.conf.json`).
+This directory must contain the two programs bundled as **Tauri sidecars**
+(declared as `"externalBin": ["bin/ffmpeg", "bin/yt-dlp"]` in `tauri.conf.json`).
 
-## Required file
+## Required files
 
-Tauri resolves a sidecar named `bin/ffmpeg` to a platform-specific file
-`ffmpeg-<host-target-triple>[.exe]`. On this machine the host triple is:
-
-```
-x86_64-pc-windows-msvc
-```
-
-So you must place the following file here before running `tauri build` or any
-smoke-test that invokes the remuxer:
+Tauri resolves a sidecar named `bin/<name>` to a platform-specific file
+`<name>-<host-target-triple>[.exe]`. On Windows:
 
 ```
 src-tauri/bin/ffmpeg-x86_64-pc-windows-msvc.exe
+src-tauri/bin/yt-dlp-x86_64-pc-windows-msvc.exe
 ```
 
-(On other platforms, name it `ffmpeg-<triple>` matching `rustc -Vv` `host:`, e.g.
-`ffmpeg-x86_64-unknown-linux-gnu`, `ffmpeg-aarch64-apple-darwin`, ...)
+(On other platforms, name them `<name>-<triple>` matching `rustc -Vv` `host:`.
+The Linux build fetches its own in `scripts/linux/build.sh`.)
 
-## Where to get it
+## Getting them on Windows
 
-Use a **static LGPL** Windows build of ffmpeg, for example:
+Run, from the repository root:
 
-- gyan.dev: https://www.gyan.dev/ffmpeg/builds/ (the "release-essentials" LGPL build)
-- BtbN: https://github.com/BtbN/FFmpeg-Builds/releases (pick an `lgpl` static build)
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/windows/fetch-binaries.ps1
+```
 
-Download, extract `ffmpeg.exe`, and rename/copy it to the filename above.
+The script downloads both programs, checks their SHA-256 and copies them here under
+the names above. Add `-Force` to download them again.
+
+- **ffmpeg** is a **pinned** gyan.dev build (9.1 "full_build"), checked against a fixed
+  SHA-256. This exact file is allowed by Windows 11 **Smart App Control**; the
+  previously bundled ffmpeg was blocked by it, so every conversion (e.g. to MP3) failed
+  with `ffmpeg not found`. Before switching to another build, check that it runs on a PC
+  where Smart App Control is on, then update the URL and hash in the script.
+- **yt-dlp** is the latest release, checked against its `SHA2-256SUMS`.
 
 ## Notes
 
-- The actual binary is **large** and is **git-ignored** (see `src-tauri/.gitignore`):
-  only this `README.md` is committed; `bin/ffmpeg-*` is excluded.
-- `cargo build` / `cargo check` do **not** require this binary — `externalBin` is
+- The binaries are **large** and **git-ignored** (see `src-tauri/.gitignore`):
+  only this `README.md` is committed.
+- `cargo build` / `cargo check` do **not** require them: `externalBin` is
   only validated at `tauri build` / bundle time.
-- Only the container-remux feature (`-c copy`) needs ffmpeg; the segment
-  concatenation is done in the core crate.
+- The gyan.dev "full_build" is licensed under the **GPL v3** (it is built with
+  `--enable-gpl`), unlike the LGPL build used on Linux.
