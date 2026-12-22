@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "test": "vitest run",
+    "pack:extension": "node scripts/extension/pack.mjs",
     "release": "node scripts/release.mjs"
   },
   "dependencies": {
