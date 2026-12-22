@@ -88,6 +88,10 @@ pub struct Settings {
     pub ytdlp_auto_update: bool,
     /// Vérifie la disponibilité d'une nouvelle version de l'application.
     pub app_update_check: bool,
+    /// Serveur proxy (`http://hôte:port`) ; vide = réglage du système.
+    pub proxy_url: String,
+    /// Propose les liens copiés dans le presse-papiers.
+    pub watch_clipboard: bool,
 }
 
 impl Default for Settings {
@@ -108,6 +112,8 @@ impl Default for Settings {
             sub_langs: vec!["fr".to_string(), "en".to_string()],
             ytdlp_auto_update: true,
             app_update_check: true,
+            proxy_url: String::new(),
+            watch_clipboard: false,
         }
     }
 }
@@ -134,6 +140,9 @@ pub fn validate_settings(s: &Settings) -> Result<(), String> {
         && s.sub_langs.iter().all(|c| c.len() == 2 && c.bytes().all(|b| b.is_ascii_lowercase()));
     if !langs_ok {
         return Err(crate::i18n::tr("Langues de sous-titres invalides", "Invalid subtitle languages").into());
+    }
+    if !s.proxy_url.is_empty() && !crate::http::is_proxy_url(&s.proxy_url) {
+        return Err(crate::i18n::tr("Proxy invalide : utilisez la forme http://hôte:port", "Invalid proxy: use the form http://host:port").into());
     }
     Ok(())
 }

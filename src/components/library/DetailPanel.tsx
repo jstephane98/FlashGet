@@ -6,6 +6,7 @@ import type { Download } from "../../types";
 import { formatBytes, formatElapsed } from "../../format";
 import { formatLabel, downloadDuration, formatDay } from "../../library/library";
 import { Thumb } from "./Thumb";
+import { ChecksumBox } from "./ChecksumBox";
 import { t } from "../../i18n";
 
 type Player = { kind: "video" | "audio"; src: string } | null;
@@ -114,6 +115,7 @@ export function DetailPanel({ d, onOpenFile, onOpenFolder, onCopyLink, onRedownl
           <button type="button" onClick={onCopyLink} className={btn}><Link size={14} />{t("lib.copyLink")}</button>
           <button type="button" onClick={onRedownload} className={btn}><RotateCw size={14} />{t("lib.redownload")}</button>
         </div>
+        {info?.exists ? <ChecksumBox key={d.id} id={d.id} /> : null}
         <button type="button" onClick={onDelete}
           className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md text-sm border border-err/40 text-err hover:bg-err/10">
           <Trash2 size={14} />{t("lib.delete")}

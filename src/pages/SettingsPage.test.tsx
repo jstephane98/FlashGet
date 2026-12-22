@@ -14,7 +14,7 @@ const S: Settings = {
   max_concurrent: 3, max_speed_bps: 0, connections: 8, retries: 5, auto_resume: true,
   conflict: "rename", close_to_tray: true, notify_complete: true, notify_error: true,
   video_max_height: 1080, audio_format: "mp3", audio_kbps: 320, sub_langs: ["fr"],
-  ytdlp_auto_update: true, app_update_check: true,
+  ytdlp_auto_update: true, app_update_check: true, proxy_url: "", watch_clipboard: false,
 };
 const getSettings = vi.mocked(api.getSettings);
 const saveSettings = vi.mocked(api.saveSettings);
@@ -121,6 +121,17 @@ describe("SettingsPage", () => {
     fireEvent.blur(f);
     expect(await screen.findByRole("alert")).toHaveProperty("textContent", "Valeur refusée");
     await waitFor(() => expect((screen.getByLabelText("Téléchargements simultanés") as HTMLInputElement).value).toBe("3"));
+  });
+
+  it("proxy (sans espaces) et presse-papiers", async () => {
+    await ready();
+    goTo("Téléchargements");
+    const f = await screen.findByLabelText("Serveur proxy");
+    fireEvent.change(f, { target: { value: " http://proxy:3128 " } });
+    fireEvent.blur(f);
+    expect(saveSettings.mock.lastCall![0].proxy_url).toBe("http://proxy:3128");
+    fireEvent.click(screen.getByRole("switch", { name: "Proposer les liens copiés" }));
+    expect(saveSettings.mock.lastCall![0].watch_clipboard).toBe(true);
   });
 
   it("Remplacer affiche la note Corbeille", async () => {

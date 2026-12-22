@@ -81,7 +81,7 @@ pub fn reconcile(app: &AppHandle, storage: &Storage) {
         Action::Nothing => Ok(()),
     };
     if let Err(e) = result {
-        eprintln!("démarrage automatique : {e}");
+        crate::logln!("démarrage automatique : {e}");
     }
     if pref.is_none() {
         let _ = storage.set_pref(PREF_KEY, if wanted { "1" } else { "0" });

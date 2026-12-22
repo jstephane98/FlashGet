@@ -103,7 +103,7 @@ pub fn migrate_legacy_data(new_dir: &Path, old_dir: &Path) -> MigrationOutcome {
     let mut errors = Vec::new();
     let mut files = copy_tree(old_dir, new_dir, true, &mut errors);
     for e in &errors {
-        eprintln!("migration des données : copie ignorée ({e})");
+        crate::logln!("migration des données : copie ignorée ({e})");
     }
 
     let result = Storage::snapshot_to(&old_db, &tmp)

@@ -133,7 +133,7 @@ pub fn settle_conflict(
                 Placement { file_name: name.to_string(), replace_failed: false }
             }
             Err(e) => {
-                eprintln!("conflit: corbeille impossible pour {}: {e}", path.display());
+                crate::logln!("conflit: corbeille impossible pour {}: {e}", path.display());
                 Placement { file_name: unique_file_name(dir, name, taken), replace_failed: true }
             }
         },

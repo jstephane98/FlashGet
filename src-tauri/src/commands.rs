@@ -172,14 +172,14 @@ pub async fn add_batch_downloads(app: AppHandle, args: AddBatchArgs) -> Result<B
                                 not_replaced += replace_failed as usize;
                             }
                             Err(e) => {
-                                eprintln!("batch: échec ajout {u}: {e}");
+                                crate::logln!("batch: échec ajout {u}: {e}");
                                 failed += 1;
                             }
                         }
                     }
                 }
                 Err(e) => {
-                    eprintln!("batch: échec lecture {url}: {e}");
+                    crate::logln!("batch: échec lecture {url}: {e}");
                     failed += 1;
                 }
             }
@@ -191,7 +191,7 @@ pub async fn add_batch_downloads(app: AppHandle, args: AddBatchArgs) -> Result<B
                 not_replaced += replace_failed as usize;
             }
             Err(e) => {
-                eprintln!("batch: échec ajout {url}: {e}");
+                crate::logln!("batch: échec ajout {url}: {e}");
                 failed += 1;
             }
         }
@@ -400,6 +400,7 @@ pub fn save_settings(app: AppHandle, s: Settings) -> Result<Settings, String> {
     download_core::model::validate_settings(&s)?;
     let saved = {
         let state = app.state::<AppState>();
+        state.fetcher.set_proxy(&s.proxy_url).map_err(|e| e.to_string())?;
         state.storage.set_settings(&s).map_err(|e| e.to_string())?;
         // Pendant une plage avec limite, la limite de la plage reste appliquée.
         crate::queue::apply_effective_rate(&state);
@@ -593,11 +594,11 @@ pub(crate) fn reevaluate_with(app: &AppHandle, forced: Option<&str>) {
     }
     let settings = match state.storage.get_settings() {
         Ok(s) => s,
-        Err(e) => { eprintln!("reevaluate: get_settings failed: {e}"); return; }
+        Err(e) => { crate::logln!("reevaluate: get_settings failed: {e}"); return; }
     };
     let downloads = match state.storage.list() {
         Ok(d) => d,
-        Err(e) => { eprintln!("reevaluate: list failed: {e}"); return; }
+        Err(e) => { crate::logln!("reevaluate: list failed: {e}"); return; }
     };
     // La suspension de file n'est pas un filtre : `pause_queue` a remis les `queued` en `held`.
     let to_start = pick_to_start(&downloads, settings.max_concurrent, forced);
@@ -645,7 +646,7 @@ pub fn recover_interrupted_recordings(app: &AppHandle) {
     let downloads = match state.storage.list() {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("recovery: list failed: {e}");
+            crate::logln!("recovery: list failed: {e}");
             return;
         }
     };
@@ -710,7 +711,7 @@ pub fn recover_interrupted_recordings(app: &AppHandle) {
                     );
                 }
                 Err(e) => {
-                    eprintln!("recovery: remux failed for {id}: {e}");
+                    crate::logln!("recovery: remux failed for {id}: {e}");
                     let _ = st
                         .storage
                         .mark_error(&id, 0, download_core::i18n::tr("finalisation de l'enregistrement échouée", "Couldn't finalize the recording"));
@@ -741,7 +742,7 @@ pub fn recover_interrupted_downloads(app: &AppHandle) -> usize {
     let downloads = match state.storage.list() {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("recovery: list failed: {e}");
+            crate::logln!("recovery: list failed: {e}");
             return 0;
         }
     };
@@ -762,7 +763,7 @@ pub fn recover_interrupted_downloads(app: &AppHandle) -> usize {
                     requeued += 1;
                 }
             }
-            Err(e) => eprintln!("recovery: {} non rétabli: {e}", d.id),
+            Err(e) => crate::logln!("recovery: {} non rétabli: {e}", d.id),
         }
     }
     requeued
@@ -807,7 +808,11 @@ fn notify_terminal(app: &AppHandle, status: DownloadStatus, id: &str) {
         DownloadStatus::Completed => (download_core::i18n::tr("Téléchargement terminé", "Download complete"), file_name),
         _ => (download_core::i18n::tr("Échec du téléchargement", "Download failed"), file_name),
     };
+    show_notification(app, title, &body);
+}
 
+/// Notification du système ; un clic ramène FlashGet au premier plan.
+pub(crate) fn show_notification(app: &AppHandle, title: &str, body: &str) {
     #[cfg(target_os = "windows")]
     {
         // Émission native : permet de gérer le clic (on_activated) — absent du plugin desktop.
@@ -819,7 +824,7 @@ fn notify_terminal(app: &AppHandle, status: DownloadStatus, id: &str) {
         let handle = app.clone();
         if let Err(e) = tauri_winrt_notification::Toast::new(&app_id)
             .title(title)
-            .text1(&body)
+            .text1(body)
             .on_activated(move |_action| {
                 // on_activated tourne sur le thread COM/WinRT, pas le thread principal Tauri :
                 // marshaler la manipulation de fenêtre sur le thread principal.
@@ -829,14 +834,14 @@ fn notify_terminal(app: &AppHandle, status: DownloadStatus, id: &str) {
             })
             .show()
         {
-            eprintln!("notif Windows échouée: {e}");
+            crate::logln!("notif Windows échouée: {e}");
         }
     }
 
     #[cfg(not(target_os = "windows"))]
     {
         use tauri_plugin_notification::NotificationExt;
-        let _ = app.notification().builder().title(title).body(&body).show();
+        let _ = app.notification().builder().title(title).body(body).show();
     }
 }
 
@@ -919,7 +924,7 @@ fn launch(app: &AppHandle, download: Download, handle: DownloadHandle) {
                 }
                 let st = app_for_rx.state::<AppState>();
                 if let Err(e) = st.storage.update_state(&id_for_rx, p.downloaded_bytes, p.status) {
-                    eprintln!("failed to persist download {id_for_rx}: {e}");
+                    crate::logln!("failed to persist download {id_for_rx}: {e}");
                 }
                 // Notif de fin via le canal de progression (Completed). Une seule fois par
                 // transition terminale : la garde `last_persisted != Some(p.status)` est évaluée
@@ -1012,14 +1017,17 @@ fn launch(app: &AppHandle, download: Download, handle: DownloadHandle) {
             let recording = || saw_recording.load(std::sync::atomic::Ordering::SeqCst);
             let retry = !recording()
                 && match kind {
-                    DownloadKind::Ytdlp => crate::retry::should_retry_ytdlp(false, false, attempt, settings.retries),
+                    DownloadKind::Ytdlp => {
+                        crate::retry::should_retry_ytdlp(false, false, attempt, settings.retries)
+                            && !download_core::ytdlp::is_permanent_failure(&err.to_string())
+                    }
                     _ => crate::retry::should_retry(&err, attempt, settings.retries),
                 };
             if !retry {
                 break Err((err, attempt));
             }
             let delay = crate::retry::retry_delay(attempt);
-            eprintln!(
+            crate::logln!(
                 "download {id_for_dl}: tentative {} échouée ({err}), nouvel essai dans {} s",
                 attempt + 1,
                 delay.as_secs()
@@ -1046,11 +1054,11 @@ fn launch(app: &AppHandle, download: Download, handle: DownloadHandle) {
             Ok(_) => {}
             Err((e, attempt)) => {
                 let message = crate::retry::final_error_message(&e.to_string(), attempt);
-                eprintln!("download {id_for_dl} failed: {message}");
+                crate::logln!("download {id_for_dl} failed: {message}");
                 let bytes = handle.downloaded();
                 let st = app_for_dl.state::<AppState>();
                 if let Err(se) = st.storage.mark_error(&id_for_dl, bytes, &message) {
-                    eprintln!("failed to persist error for {id_for_dl}: {se}");
+                    crate::logln!("failed to persist error for {id_for_dl}: {se}");
                 }
                 let _ = app_for_dl.emit("download://progress", &Progress {
                     id: id_for_dl.clone(),

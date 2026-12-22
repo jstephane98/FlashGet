@@ -14,6 +14,9 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_shell::ShellExt;
 
 const LAST_CHECK_KEY: &str = "ytdlp_update.last_check";
+/// "1" : la dernière installation automatique a échoué, à retenter sans attendre un jour.
+const FAILED_KEY: &str = "ytdlp_update.failed";
+const LATEST_PAGE: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest";
 const API_LATEST: &str = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest";
 const DOWNLOAD_BASE: &str = "https://github.com/yt-dlp/yt-dlp/releases/download";
 #[allow(non_snake_case)]
@@ -21,6 +24,8 @@ fn INVALID() -> &'static str {
     download_core::i18n::tr("fichier téléchargé invalide", "Invalid downloaded file")
 }
 const CHECK_INTERVAL_SECS: i64 = 86_400;
+/// FlashGet reste souvent ouvert des jours dans la zone de notification.
+const AUTO_CHECK_EVERY: Duration = Duration::from_secs(3600);
 #[allow(non_snake_case)]
 fn NET() -> &'static str {
     download_core::i18n::tr("Impossible de joindre GitHub", "Couldn't reach GitHub")
@@ -78,6 +83,17 @@ pub fn latest_tag(json: &str) -> Option<String> {
     v.get("tag_name")?.as_str().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string)
 }
 
+/// Version dans l'adresse `…/releases/tag/<version>`.
+pub fn tag_from_url(url: &str) -> Option<String> {
+    let tag = url.split_once("/releases/tag/")?.1.split(['/', '?', '#']).next()?;
+    (!tag.is_empty()).then(|| tag.to_string())
+}
+
+/// La vérification automatique est due : une par jour, ou tout de suite après un échec.
+pub fn auto_check_due(now: i64, last: Option<i64>, failed: bool) -> bool {
+    failed || check_is_stale(now, last)
+}
+
 /// La copie du dossier de données est périmée si le yt-dlp fourni est au moins aussi récent.
 /// Une version inconnue : on ne supprime rien.
 pub fn should_drop_data_copy(bundled: Option<&str>, data: Option<&str>) -> bool {
@@ -117,7 +133,7 @@ pub fn install_from_bytes(
     let download = dir.join(DOWNLOAD_FILE);
     // `fs::write` referme le fichier avant le renommage.
     if let Err(e) = std::fs::write(&download, bytes).and_then(|_| crate::platform::make_executable(&download)) {
-        eprintln!("mise à jour de yt-dlp : écriture : {e}");
+        crate::logln!("mise à jour de yt-dlp : écriture : {e}");
         let _ = std::fs::remove_file(&download);
         return Err(INVALID().to_string());
     }
@@ -138,7 +154,7 @@ pub fn install_from_bytes(
     }
     let _ = std::fs::remove_file(&next);
     if let Err(e) = std::fs::rename(&download, &next) {
-        eprintln!("mise à jour de yt-dlp : {e}");
+        crate::logln!("mise à jour de yt-dlp : {e}");
         let _ = std::fs::remove_file(&download);
         return Err(INVALID().to_string());
     }
@@ -156,18 +172,28 @@ fn read_last_check(app: &AppHandle) -> Option<i64> {
     app.state::<AppState>().storage.get_pref(LAST_CHECK_KEY).ok().flatten()?.parse().ok()
 }
 
+fn last_install_failed(app: &AppHandle) -> bool {
+    app.state::<AppState>().storage.get_pref(FAILED_KEY).ok().flatten().as_deref() == Some("1")
+}
+
+fn record_install(app: &AppHandle, failed: bool) {
+    let _ = app.state::<AppState>().storage.set_pref(FAILED_KEY, if failed { "1" } else { "0" });
+}
+
 fn record_last_check(app: &AppHandle) {
     let _ = app.state::<AppState>().storage.set_pref(LAST_CHECK_KEY, &now_secs().to_string());
 }
 
-fn http_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
+fn http_client(app: &AppHandle) -> Result<reqwest::Client, String> {
+    let proxy = app.state::<AppState>().storage.get_settings().map(|s| s.proxy_url).unwrap_or_default();
+    let builder = reqwest::Client::builder()
         .user_agent("FlashGet")
         .connect_timeout(Duration::from_secs(30))
-        .read_timeout(Duration::from_secs(30))
-        .build()
+        .read_timeout(Duration::from_secs(30));
+    download_core::http::with_proxy(builder, &proxy)
+        .and_then(|b| b.build())
         .map_err(|e| {
-            eprintln!("mise à jour de yt-dlp : client HTTP : {e}");
+            crate::logln!("mise à jour de yt-dlp : client HTTP : {e}");
             NET().to_string()
         })
 }
@@ -183,13 +209,32 @@ async fn sidecar_version(app: &AppHandle) -> Option<String> {
     out.status.success().then(|| parse_version(&String::from_utf8_lossy(&out.stdout))).flatten()
 }
 
+/// Dernière version publiée. L'API de GitHub limite le nombre de requêtes par adresse Internet
+/// (vite atteint derrière une adresse partagée) : à défaut, la page des versions, qui redirige
+/// vers la dernière.
 async fn fetch_latest(client: &reqwest::Client) -> Result<String, String> {
-    let resp = client.get(API_LATEST).timeout(Duration::from_secs(30)).send().await.map_err(|_| NET().to_string())?;
-    if !resp.status().is_success() {
-        return Err(NET().to_string());
+    match latest_from_api(client).await {
+        Ok(tag) => return Ok(tag),
+        Err(e) => crate::logln!("version de yt-dlp : API de GitHub : {e}"),
     }
-    let body = resp.text().await.map_err(|_| NET().to_string())?;
-    latest_tag(&body).ok_or_else(|| NET().to_string())
+    latest_from_page(client).await.map_err(|e| {
+        crate::logln!("version de yt-dlp : page de GitHub : {e}");
+        NET().to_string()
+    })
+}
+
+async fn latest_from_api(client: &reqwest::Client) -> Result<String, String> {
+    let resp = client.get(API_LATEST).timeout(Duration::from_secs(30)).send().await.map_err(|e| download_core::http::describe_reqwest_error(&e))?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status().as_u16()));
+    }
+    let body = resp.text().await.map_err(|e| download_core::http::describe_reqwest_error(&e))?;
+    latest_tag(&body).ok_or_else(|| "réponse illisible".to_string())
+}
+
+async fn latest_from_page(client: &reqwest::Client) -> Result<String, String> {
+    let resp = client.get(LATEST_PAGE).timeout(Duration::from_secs(30)).send().await.map_err(|e| download_core::http::describe_reqwest_error(&e))?;
+    tag_from_url(resp.url().as_str()).ok_or_else(|| format!("HTTP {}, adresse inattendue", resp.status().as_u16()))
 }
 
 /// Version de yt-dlp réellement utilisée ; supprime une copie périmée du dossier de données.
@@ -232,7 +277,7 @@ async fn current_version(app: &AppHandle) -> Option<String> {
 #[tauri::command]
 pub async fn check_ytdlp_update(app: AppHandle) -> Result<YtdlpUpdateInfo, String> {
     let current = current_version(&app).await;
-    let latest = fetch_latest(&http_client()?).await?;
+    let latest = fetch_latest(&http_client(&app)?).await?;
     record_last_check(&app);
     let available = current.as_deref().map_or(true, |c| compare_versions(c, &latest) == Ordering::Less);
     Ok(YtdlpUpdateInfo { current, latest, available, last_check: read_last_check(&app) })
@@ -283,7 +328,7 @@ async fn download_exe(app: &AppHandle, client: &reqwest::Client, tag: &str) -> R
 
 /// Télécharge, vérifie et installe la dernière version.
 async fn fetch_and_install(app: &AppHandle) -> Result<InstallOutcome, String> {
-    let client = http_client()?;
+    let client = http_client(app)?;
     let tag = fetch_latest(&client).await?;
     let sums = client.get(format!("{DOWNLOAD_BASE}/{tag}/SHA2-256SUMS")).timeout(Duration::from_secs(30)).send().await.map_err(|_| NET().to_string())?;
     if !sums.status().is_success() {
@@ -295,7 +340,7 @@ async fn fetch_and_install(app: &AppHandle) -> Result<InstallOutcome, String> {
     let bytes = download_exe(app, &client, &tag).await?;
 
     let dir = data_bin_dir(app).ok_or_else(|| {
-        eprintln!("mise à jour de yt-dlp : dossier de données introuvable");
+        crate::logln!("mise à jour de yt-dlp : dossier de données introuvable");
         INVALID().to_string()
     })?;
     // `install_from_bytes` est synchrone ; la vérification `--version` passe par le plugin shell
@@ -306,7 +351,7 @@ async fn fetch_and_install(app: &AppHandle) -> Result<InstallOutcome, String> {
     })
     .await
     .map_err(|e| {
-        eprintln!("mise à jour de yt-dlp : {e}");
+        crate::logln!("mise à jour de yt-dlp : {e}");
         INVALID().to_string()
     })?
 }
@@ -329,40 +374,52 @@ pub async fn update_ytdlp(app: AppHandle) -> Result<YtdlpUpdateResult, String> {
         *g = None;
     }
     record_last_check(&app);
+    record_install(&app, false);
     Ok(YtdlpUpdateResult { version, pending })
 }
 
-/// Vérification quotidienne 10 s après l'ouverture ; n'ouvre jamais de message en cas d'échec.
+/// Vérification quotidienne, 10 s après l'ouverture puis tant que FlashGet reste ouvert ; un
+/// échec est retenté au bout d'une heure. N'ouvre jamais de message en cas d'échec.
 pub fn start_ytdlp_auto_check(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(10)).await;
-        if !check_is_stale(now_secs(), read_last_check(&app)) {
-            return;
-        }
-        let info = match check_ytdlp_update(app.clone()).await {
-            Ok(i) => i,
-            Err(e) => return eprintln!("vérification de yt-dlp : {e}"),
-        };
-        if !info.available {
-            return;
-        }
-        let auto = app.state::<AppState>().storage.get_settings().map(|s| s.ytdlp_auto_update).unwrap_or(true);
-        if auto {
-            match update_ytdlp(app.clone()).await {
-                Ok(r) => {
-                    let _ = app.emit("ytdlp-updated", serde_json::json!({ "version": r.version, "pending": r.pending }));
-                }
-                Err(e) => {
-                    eprintln!("mise à jour de yt-dlp : {e}");
-                    if e != download_core::i18n::tr("Mise à jour déjà en cours", "An update is already in progress") {
-                        let _ = app.emit("ytdlp-update-available", serde_json::json!({ "current": info.current, "latest": info.latest }));
-                    }
-                }
+        loop {
+            if auto_check_due(now_secs(), read_last_check(&app), last_install_failed(&app)) {
+                auto_check(&app).await;
             }
-        } else {
-            let _ = app.emit("ytdlp-update-available", serde_json::json!({ "current": info.current, "latest": info.latest }));
+            tokio::time::sleep(AUTO_CHECK_EVERY).await;
         }
     });
+}
+
+async fn auto_check(app: &AppHandle) {
+    let info = match check_ytdlp_update(app.clone()).await {
+        Ok(i) => i,
+        Err(e) => return crate::logln!("vérification de yt-dlp : {e}"),
+    };
+    if !info.available {
+        return record_install(app, false);
+    }
+    let auto = app.state::<AppState>().storage.get_settings().map(|s| s.ytdlp_auto_update).unwrap_or(true);
+    if !auto {
+        // Rien à retenter : l'installation attend un clic.
+        record_install(app, false);
+        let _ = app.emit("ytdlp-update-available", serde_json::json!({ "current": info.current, "latest": info.latest }));
+        return;
+    }
+    match update_ytdlp(app.clone()).await {
+        Ok(r) => {
+            crate::logln!("yt-dlp mis à jour : {}", r.version);
+            let _ = app.emit("ytdlp-updated", serde_json::json!({ "version": r.version, "pending": r.pending }));
+        }
+        Err(e) => {
+            crate::logln!("mise à jour de yt-dlp : {e}");
+            if e != download_core::i18n::tr("Mise à jour déjà en cours", "An update is already in progress") {
+                record_install(app, true);
+                let _ = app.emit("ytdlp-update-available", serde_json::json!({ "current": info.current, "latest": info.latest }));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -393,6 +450,22 @@ mod tests {
         let t = "aaaa1111  yt-dlp\nBBBB2222  yt-dlp.exe\ncccc3333  yt-dlp_x86.exe\n";
         assert_eq!(parse_sha256sums(t, "yt-dlp.exe"), Some("bbbb2222".into()));
         assert_eq!(parse_sha256sums(t, "absent.exe"), None);
+    }
+
+    #[test]
+    fn tag_from_redirected_url() {
+        assert_eq!(tag_from_url("https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12"), Some("2026.12.12".into()));
+        assert_eq!(tag_from_url("https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12?x=1"), Some("2026.12.12".into()));
+        assert_eq!(tag_from_url("https://github.com/yt-dlp/yt-dlp/releases"), None);
+        assert_eq!(tag_from_url("https://github.com/yt-dlp/yt-dlp/releases/tag/"), None);
+    }
+
+    #[test]
+    fn failed_install_is_retried_before_the_next_day() {
+        assert!(!auto_check_due(1000, Some(900), false));
+        assert!(auto_check_due(1000, Some(900), true));
+        assert!(auto_check_due(1000, None, false));
+        assert!(auto_check_due(900 + CHECK_INTERVAL_SECS, Some(900), false));
     }
 
     #[test]

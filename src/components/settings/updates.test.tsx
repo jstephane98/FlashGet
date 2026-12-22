@@ -16,7 +16,7 @@ const S: Settings = {
   max_concurrent: 3, max_speed_bps: 0, connections: 8, retries: 5, auto_resume: true,
   conflict: "rename", close_to_tray: true, notify_complete: true, notify_error: true,
   video_max_height: 1080, audio_format: "mp3", audio_kbps: 320, sub_langs: ["fr"],
-  ytdlp_auto_update: true, app_update_check: true,
+  ytdlp_auto_update: true, app_update_check: true, proxy_url: "", watch_clipboard: false,
 };
 const INFO: AppUpdateInfo = { version: "2.1.0", date: "2026-11-12T10:00:00Z", notes: "Sites ignorés pour l'extension." };
 const save = vi.fn();

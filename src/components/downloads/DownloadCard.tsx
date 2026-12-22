@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Square, Pause, Play, FolderOpen } from "lucide-react";
 import type { Download, Priority } from "../../types";
 import { formatBytes, formatElapsed, formatEta, formatSpeed, hostOf, percent } from "../../format";
+import { errorSummary } from "../../downloads/errorText";
 import { t } from "../../i18n";
 import { CategoryIcon } from "../categoryIcons";
 import { SegmentBar, type BarTone } from "./SegmentBar";
@@ -24,6 +25,7 @@ export function DownloadCard({
   onOpenFile,
   onOpenFolder,
   onRemove,
+  onCopyError,
 }: {
   d: Download;
   speed: number;
@@ -38,6 +40,7 @@ export function DownloadCard({
   onOpenFile: () => void;
   onOpenFolder: () => void;
   onRemove: () => void;
+  onCopyError?: () => void;
 }) {
   const isRecording = d.status === "recording";
   const [thumbFailed, setThumbFailed] = useState(false);
@@ -87,7 +90,7 @@ export function DownloadCard({
         : showParts
         ? t("dl.connections", { n: showParts.length })
         : d.status === "error" && d.error
-          ? d.error
+          ? errorSummary(d.error)
           : null;
 
   const left = isRecording
@@ -132,7 +135,7 @@ export function DownloadCard({
         <div className="mt-1 flex items-center gap-2 text-xs text-ink-mute min-w-0">
           <span className={BADGE}>{badge}</span>
           <span className="truncate">{hostOf(d.url)}</span>
-          {stateMeta && <span className={`truncate ${d.status === "error" ? "text-err" : ""}`}>{stateMeta}</span>}
+          {stateMeta && <span title={d.status === "error" ? d.error ?? undefined : undefined} className={`truncate ${d.status === "error" ? "text-err" : ""}`}>{stateMeta}</span>}
         </div>
       </div>
       <div>
@@ -160,6 +163,7 @@ export function DownloadCard({
           onPriority={onPriority}
           onCancel={onCancel}
           onRemove={onRemove}
+          onCopyError={d.status === "error" && d.error ? onCopyError : undefined}
         />
       </div>
     </div>

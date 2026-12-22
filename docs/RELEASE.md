@@ -16,7 +16,7 @@ npx tauri signer generate -w $env:USERPROFILE\.tauri\flashget.key
 
 ## 2. Préparer l'environnement
 
-ffmpeg et yt-dlp doivent être présents dans `src-tauri/bin/` avant de compiler. Récupérez-les avec le script, à chaque publication (il reprend la dernière version de yt-dlp) :
+ffmpeg, yt-dlp et Deno doivent être présents dans `src-tauri/bin/` avant de compiler. Récupérez-les avec le script, à chaque publication (il reprend la dernière version de yt-dlp) :
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/windows/fetch-binaries.ps1

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Coffee } from "lucide-react";
+import { Coffee, FileText } from "lucide-react";
 import * as api from "../../api";
 import { t } from "../../i18n";
 import { BrandMark } from "../shell/BrandMark";
@@ -12,6 +12,10 @@ export function AboutSection() {
   const support = async () => {
     setError(null);
     try { await api.openSupportPage(); } catch (e) { setError(String(e)); }
+  };
+  const openLog = async () => {
+    setError(null);
+    try { await api.openLog(); } catch (e) { setError(String(e)); }
   };
   return (
     <SectionShell title={t("set.nav.about")} desc={t("set.about.desc")}>
@@ -29,6 +33,16 @@ export function AboutSection() {
         <button type="button" className={`${ghostBtn} inline-flex items-center gap-1.5 shrink-0`} onClick={() => void support()}>
           <Coffee size={14} aria-hidden />
           {t("set.aboutSupport")}
+        </button>
+      </div>
+      <div className="mt-3 rounded-[10px] border border-border bg-panel px-5 py-4 flex items-center gap-4">
+        <div className="flex-1">
+          <p className="text-[13px] font-semibold text-ink">{t("set.log")}</p>
+          <p className="text-[12px] text-ink-mute">{t("set.logHint")}</p>
+        </div>
+        <button type="button" className={`${ghostBtn} inline-flex items-center gap-1.5 shrink-0`} onClick={() => void openLog()}>
+          <FileText size={14} aria-hidden />
+          {t("set.logOpen")}
         </button>
       </div>
       {error ? <p role="alert" className="mt-2 text-[12px] text-err">{error}</p> : null}

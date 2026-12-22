@@ -1,8 +1,11 @@
 mod app_update;
+mod applog;
 mod autostart;
 mod bridge;
+mod clipboard;
 mod commands;
 mod dest;
+mod engines;
 mod language;
 mod library;
 mod link;
@@ -38,25 +41,30 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
+            applog::init(app.handle());
             let dir = app.path().app_data_dir().map_err(|e| Box::<dyn std::error::Error>::from(e.to_string()))?;
             // Reprise des données de l'ancien identifiant avant toute ouverture de la base.
             match migrate::migrate_legacy_data(&dir, &migrate::legacy_dir(&dir)) {
-                migrate::MigrationOutcome::Failed(e) => eprintln!("migration des données : {e}"),
-                migrate::MigrationOutcome::Migrated { files } => eprintln!("migration des données : {files} fichier(s) repris"),
+                migrate::MigrationOutcome::Failed(e) => crate::logln!("migration des données : {e}"),
+                migrate::MigrationOutcome::Migrated { files } => crate::logln!("migration des données : {files} fichier(s) repris"),
                 migrate::MigrationOutcome::NotNeeded => {}
             }
             std::fs::create_dir_all(&dir).ok();
             // Installe un yt-dlp mis à jour en attente, avant toute utilisation de yt-dlp.
             if let Some(bin) = ytdlp_bin::data_bin_dir(app.handle()) {
                 if let Err(e) = ytdlp_bin::apply_pending_swap(&bin) {
-                    eprintln!("mise à jour de yt-dlp : {e}");
+                    crate::logln!("mise à jour de yt-dlp : {e}");
                 }
             }
             let storage = Storage::open(&dir.join("downloads.sqlite")).map_err(|e| Box::<dyn std::error::Error>::from(e.to_string()))?;
             let settings = storage.get_settings().map_err(|e| Box::<dyn std::error::Error>::from(e.to_string()))?;
             // Langue des messages du moteur et du menu, avant de construire ce menu.
             language::load(&storage);
-            app.manage(AppState::new(storage, settings.max_speed_bps));
+            let state = AppState::new(storage, settings.max_speed_bps);
+            if let Err(e) = state.fetcher.set_proxy(&settings.proxy_url) {
+                crate::logln!("proxy ignoré : {e}");
+            }
+            app.manage(state);
             // Remet l'entrée de démarrage Windows en accord avec le choix enregistré
             // (le désinstalleur l'efface, et le chemin de l'exe peut avoir changé).
             autostart::reconcile(app.handle(), &app.state::<AppState>().storage);
@@ -68,6 +76,7 @@ pub fn run() {
             queue::start_planner_loop(app.handle().clone());
             ytdlp_update::start_ytdlp_auto_check(app.handle().clone());
             app_update::start_app_update_check(app.handle().clone());
+            clipboard::start(app.handle().clone());
             // Reprise automatique : relancer la file après ce premier passage, pour que les
             // téléchargements récupérés ne démarrent pas hors de la plage horaire.
             if requeued > 0 {
@@ -169,6 +178,9 @@ pub fn run() {
             library::get_file_info,
             library::allow_playback,
             library::delete_download,
+            library::file_sha256,
+            applog::open_log,
+            engines::check_engines,
             commands::get_bridge_info,
             commands::get_bridge_status,
             commands::get_ignored_sites,

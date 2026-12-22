@@ -12,20 +12,38 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_shell::process::CommandEvent;
 use tokio::sync::mpsc::UnboundedSender;
 
-/// Chemin du binaire ffmpeg sidecar (à côté de l'exécutable), pour `--ffmpeg-location`.
-/// Cherche un fichier dont le nom commence par "ffmpeg" (gère `ffmpeg.exe` bundlé ET
-/// `ffmpeg-<triple>.exe` en dev).
-fn ffmpeg_location() -> Option<String> {
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    for entry in std::fs::read_dir(dir).ok()?.flatten() {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with("ffmpeg") && (name.ends_with(".exe") || !name.contains('.')) {
-            return Some(entry.path().to_string_lossy().to_string());
-        }
+/// Lignes d'erreur gardées : assez pour que les avertissements ne chassent pas la cause.
+const STDERR_LINES: usize = 40;
+
+/// Options communes à tous les appels : moteurs JavaScript et proxy choisi dans FlashGet.
+fn engine_args(app: &AppHandle) -> Vec<String> {
+    let mut a = crate::engines::js_runtime_args();
+    let proxy = app.state::<AppState>().storage.get_settings().map(|s| s.proxy_url).unwrap_or_default();
+    if !proxy.is_empty() {
+        a.extend(["--proxy".to_string(), proxy]);
     }
-    None
+    a
+}
+
+fn last_lines(text: &str, n: usize) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    lines[lines.len().saturating_sub(n)..].join("\n")
+}
+
+/// Message d'un échec de yt-dlp : la cause sur la première ligne, puis toute la sortie d'erreur.
+fn failure_message(code: i32, stderr: &str) -> String {
+    let cause = if download_core::ytdlp::is_ffmpeg_failure(stderr) {
+        download_core::i18n::tr(
+            "FFmpeg est introuvable ou bloqué par le système, la conversion est impossible",
+            "FFmpeg is missing or blocked by the system, so the file can't be converted",
+        )
+        .to_string()
+    } else {
+        download_core::ytdlp::failure_cause(stderr)
+            .unwrap_or_else(|| download_core::trf!("yt-dlp a échoué (code {code})", "yt-dlp failed (code {code})"))
+    };
+    let details = stderr.trim();
+    if details.is_empty() { cause } else { format!("{cause}\n{details}") }
 }
 
 /// Supprime le fichier final, son `.part`, et les fragments intermédiaires de yt-dlp
@@ -165,20 +183,19 @@ where
 /// Liste les vidéos d'une URL (playlist YouTube incluse) via `yt-dlp --flat-playlist -J`.
 /// Renvoie des couples (url, titre). Pour une vidéo seule, renvoie un seul élément.
 pub async fn list_entries(app: &AppHandle, url: &str) -> Result<Vec<(String, String)>, String> {
-    let args: Vec<String> = vec![
+    let mut args: Vec<String> = vec![
         "-J".into(),
         "--flat-playlist".into(),
         "--yes-playlist".into(),
         "--no-warnings".into(),
-        "--js-runtimes".into(),
-        "node".into(),
-        url.to_string(),
     ];
+    args.extend(engine_args(app));
+    args.push(url.to_string());
     let cmd = crate::ytdlp_bin::ytdlp_command(app).map_err(|e| download_core::trf!("yt-dlp introuvable: {e}", "yt-dlp not found: {e}"))?;
     let output = cmd.args(args).output().await.map_err(|e| download_core::trf!("échec exécution yt-dlp: {e}", "Failed to run yt-dlp: {e}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        let tail: String = stderr.lines().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
+        let tail = download_core::ytdlp::failure_cause(&stderr).unwrap_or_else(|| last_lines(&stderr, 3));
         return Err(download_core::trf!("yt-dlp a échoué: {tail}", "yt-dlp failed: {tail}"));
     }
     let v: serde_json::Value = serde_json::from_slice(&output.stdout).map_err(|e| format!("sortie yt-dlp illisible: {e}"))?;
@@ -212,9 +229,8 @@ async fn probe_once<T>(
         "-J".into(),
         "--no-playlist".into(),
         "--no-warnings".into(),
-        "--js-runtimes".into(),
-        "node".into(),
     ];
+    args.extend(engine_args(app));
     args.extend(extra.iter().cloned());
     args.push(url.to_string());
 
@@ -222,7 +238,7 @@ async fn probe_once<T>(
     let output = cmd.args(args).output().await.map_err(|e| download_core::trf!("échec exécution yt-dlp: {e}", "Failed to run yt-dlp: {e}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        let tail: String = stderr.lines().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
+        let tail = download_core::ytdlp::failure_cause(&stderr).unwrap_or_else(|| last_lines(&stderr, 3));
         return Err(download_core::trf!("yt-dlp -J a échoué: {tail}", "yt-dlp -J failed: {tail}"));
     }
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -271,17 +287,18 @@ async fn run_yt(
 ) -> Result<(), CoreError> {
     let mut args: Vec<String> = download_core::ytdlp::job_args(job);
     args.extend(
-        ["--no-playlist", "--newline", "--continue", "--js-runtimes", "node"].map(String::from),
+        ["--no-playlist", "--newline", "--continue"].map(String::from),
     );
+    args.extend(engine_args(app));
     args.extend_from_slice(&[
         "--progress-template".into(),
         format!("{}%(progress.downloaded_bytes)s/%(progress.total_bytes)s", download_core::ytdlp::PROGRESS_PREFIX),
         "-o".into(),
         dest.to_string_lossy().to_string(),
     ]);
-    if let Some(ff) = ffmpeg_location() {
+    if let Some(ff) = crate::engines::bundled_path("ffmpeg") {
         args.push("--ffmpeg-location".into());
-        args.push(ff);
+        args.push(ff.to_string_lossy().to_string());
     }
     args.extend(extra.iter().cloned());
     args.push(url.to_string());
@@ -319,9 +336,9 @@ async fn run_yt(
                         }
                     }
                     Some(CommandEvent::Stderr(bytes)) => {
-                        let l = String::from_utf8_lossy(&bytes).to_string();
+                        let l = String::from_utf8_lossy(&bytes).trim_end().to_string();
                         stderr_tail.push(l);
-                        if stderr_tail.len() > 10 { stderr_tail.remove(0); }
+                        if stderr_tail.len() > STDERR_LINES { stderr_tail.remove(0); }
                     }
                     Some(CommandEvent::Terminated(payload)) => {
                         let code = payload.code.unwrap_or(-1);
@@ -330,8 +347,7 @@ async fn run_yt(
                             let _ = tx.send(mk(last, total, DownloadStatus::Completed));
                             return Ok(());
                         }
-                        let tail = stderr_tail.join("\n");
-                        return Err(CoreError::Media(download_core::trf!("yt-dlp a échoué (code {code}): {tail}", "yt-dlp failed (code {code}): {tail}")));
+                        return Err(CoreError::Media(failure_message(code, &stderr_tail.join("\n"))));
                     }
                     Some(_) => {}
                     None => {

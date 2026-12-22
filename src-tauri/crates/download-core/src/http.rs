@@ -3,6 +3,7 @@ use crate::CoreError;
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures_util::stream::BoxStream;
+use std::sync::{Arc, RwLock};
 
 /// Abstraction réseau. La prod utilise reqwest ; les tests un fake en mémoire.
 #[async_trait]
@@ -34,19 +35,49 @@ pub trait ByteFetcher: Send + Sync {
 /// Implémentation de production basée sur reqwest.
 #[derive(Clone)]
 pub struct ReqwestFetcher {
-    client: reqwest::Client,
+    /// Partagé entre les clones : un changement de proxy vaut aussi pour les
+    /// téléchargements en cours, dès leur requête suivante.
+    client: Arc<RwLock<reqwest::Client>>,
+}
+
+/// Adresse de proxy acceptée : `http://` ou `https://` suivi d'un hôte.
+pub fn is_proxy_url(s: &str) -> bool {
+    reqwest::Url::parse(s).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
+}
+
+/// Applique le proxy `url` (vide = réglage du système), jamais pour cette machine.
+pub fn with_proxy(builder: reqwest::ClientBuilder, url: &str) -> Result<reqwest::ClientBuilder, reqwest::Error> {
+    if url.is_empty() {
+        return Ok(builder);
+    }
+    let local = reqwest::NoProxy::from_string("localhost,127.0.0.1,::1");
+    Ok(builder.proxy(reqwest::Proxy::all(url)?.no_proxy(local)))
+}
+
+fn build_client(proxy: &str) -> Result<reqwest::Client, reqwest::Error> {
+    let builder = reqwest::Client::builder()
+        // Échouer vite et clairement si la connexion ne s'établit pas
+        // (DNS, route absente, pare-feu) au lieu de pendre indéfiniment.
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .user_agent(concat!("FlashGet/", env!("CARGO_PKG_VERSION")));
+    with_proxy(builder, proxy)?.build()
 }
 
 impl ReqwestFetcher {
     pub fn new() -> Self {
-        let client = reqwest::Client::builder()
-            // Échouer vite et clairement si la connexion ne s'établit pas
-            // (DNS, route absente, pare-feu) au lieu de pendre indéfiniment.
-            .connect_timeout(std::time::Duration::from_secs(20))
-            .user_agent(concat!("FlashGet/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .expect("failed to build reqwest client (TLS backend init failed)");
-        Self { client }
+        let client = build_client("").expect("failed to build reqwest client (TLS backend init failed)");
+        Self { client: Arc::new(RwLock::new(client)) }
+    }
+
+    /// Change de proxy (vide = réglage du système) ; en cas d'erreur, l'ancien reste utilisé.
+    pub fn set_proxy(&self, url: &str) -> Result<(), CoreError> {
+        let client = build_client(url).map_err(|e| CoreError::Network(describe_reqwest_error(&e)))?;
+        *self.client.write().unwrap() = client;
+        Ok(())
+    }
+
+    fn client(&self) -> reqwest::Client {
+        self.client.read().unwrap().clone()
     }
 }
 
@@ -59,7 +90,7 @@ impl ByteFetcher for ReqwestFetcher {
     async fn probe(&self, url: &str, headers: &RequestHeaders) -> Result<ProbeResult, CoreError> {
         // Une requête Range de 0-0 révèle Accept-Ranges + Content-Range (=> taille totale).
         let req = self
-            .client
+            .client()
             .get(url)
             .header(reqwest::header::RANGE, "bytes=0-0");
         let resp = apply_headers(req, headers)
@@ -112,7 +143,7 @@ impl ByteFetcher for ReqwestFetcher {
     ) -> Result<BoxStream<'static, Result<Bytes, CoreError>>, CoreError> {
         use futures_util::StreamExt;
 
-        let mut req = self.client.get(url);
+        let mut req = self.client().get(url);
         if let Some((start, end)) = range {
             req = req.header(reqwest::header::RANGE, format!("bytes={start}-{end}"));
         }
@@ -144,7 +175,7 @@ impl ByteFetcher for ReqwestFetcher {
         content_type: &str,
         headers: &RequestHeaders,
     ) -> Result<Vec<u8>, CoreError> {
-        let req = self.client.post(url).header(reqwest::header::CONTENT_TYPE, content_type).body(body.to_vec());
+        let req = self.client().post(url).header(reqwest::header::CONTENT_TYPE, content_type).body(body.to_vec());
         let resp = apply_headers(req, headers)
             .send()
             .await
@@ -262,6 +293,34 @@ mod tests {
         assert_eq!(file_name_from_url("https://x.com/a/.."), None);
         // percent-encoded traversal stays a literal (not decoded) segment — fine
         assert_eq!(file_name_from_url("https://x.com/a/%2e%2e"), Some("%2e%2e".into()));
+    }
+
+    #[test]
+    fn proxy_urls() {
+        for ok in ["http://proxy:3128", "https://moi:mdp@proxy.fr:8443"] {
+            assert!(is_proxy_url(ok), "{ok}");
+        }
+        for bad in ["", "proxy:3128", "socks5://proxy:1080", "http://", "n'importe quoi"] {
+            assert!(!is_proxy_url(bad), "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn requests_go_through_the_proxy() {
+        // Ce faux proxy répond à tout ; l'hôte demandé n'existe pas.
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let addr = server.server_addr().to_ip().unwrap();
+        let seen = std::thread::spawn(move || {
+            let req = server.recv().unwrap();
+            let url = req.url().to_string();
+            req.respond(tiny_http::Response::from_string("ok")).unwrap();
+            url
+        });
+        let f = ReqwestFetcher::new();
+        f.set_proxy(&format!("http://{addr}")).unwrap();
+        let r = f.clone().probe("http://hote.invalid/a.zip", &RequestHeaders::default()).await.unwrap();
+        assert_eq!(r.status, 200);
+        assert!(seen.join().unwrap().contains("hote.invalid/a.zip"));
     }
 
     #[test]

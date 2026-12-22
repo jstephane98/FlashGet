@@ -5,7 +5,7 @@ import type { Settings } from "../../types";
 import { t } from "../../i18n";
 import { formatDecimal } from "../../format";
 import type { MsgKey } from "../../i18n";
-import { Card, NumberField, SectionShell, Select, SettingRow, Switch } from "./controls";
+import { Card, NumberField, SectionShell, Select, SettingRow, Switch, TextField } from "./controls";
 
 const MB = 1048576;
 const ACTIONS: EndAction[] = ["none", "quit", "sleep", "hibernate", "shutdown"];
@@ -78,6 +78,17 @@ export function DownloadsSection({ settings, save, error, rev }: { settings: Set
               { value: "overwrite", label: t("set.conflictOverwrite") },
             ]}
             onChange={(v) => save({ conflict: v })} />
+        </SettingRow>
+      </Card>
+      <Card title={t("set.networkCard")}>
+        <SettingRow label={t("set.proxy")} hint={t("set.proxyHint")}>
+          <TextField resetKey={rev} label={t("set.proxy")} placeholder={t("set.proxyPh")} value={settings.proxy_url}
+            onCommit={(v) => save({ proxy_url: v })} />
+        </SettingRow>
+      </Card>
+      <Card title={t("set.clipCard")}>
+        <SettingRow label={t("set.clip")} hint={t("set.clipHint")}>
+          <Switch checked={settings.watch_clipboard} label={t("set.clip")} onChange={(v) => save({ watch_clipboard: v })} />
         </SettingRow>
       </Card>
       <Card title={t("set.endCard")}>

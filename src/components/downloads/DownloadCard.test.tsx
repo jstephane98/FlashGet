@@ -180,6 +180,23 @@ describe("DownloadCard vignette, durée et état en attente", () => {
     expect(screen.getByText("02:05")).toBeTruthy();
   });
 
+  it("erreur : la cause seule, et les détails à copier", () => {
+    const onCopyError = vi.fn();
+    const card = (over: Partial<Download>) => (
+      <DownloadCard d={makeDownload(over)} speed={0} queuePosition={null}
+        onPause={vi.fn()} onResume={vi.fn()} onCancel={vi.fn()} onStop={vi.fn()} onPriority={vi.fn()}
+        onOpenFile={vi.fn()} onOpenFolder={vi.fn()} onRemove={vi.fn()} onCopyError={onCopyError} />
+    );
+    const { rerender } = render(card({ status: "error", error: "media error: FFmpeg est introuvable\nWARNING: autre chose" }));
+    expect(screen.getByText("FFmpeg est introuvable").getAttribute("title")).toContain("WARNING");
+    fireEvent.click(screen.getByLabelText("Actions"));
+    fireEvent.click(screen.getByText("Copier les détails de l'erreur"));
+    expect(onCopyError).toHaveBeenCalledOnce();
+    rerender(card({ status: "paused" }));
+    fireEvent.click(screen.getByLabelText("Actions"));
+    expect(screen.queryByText("Copier les détails de l'erreur")).toBeNull();
+  });
+
   it("held : libellé et bouton Reprendre → onResume", () => {
     const onResume = vi.fn();
     renderCard({ status: "held" }, { onResume });

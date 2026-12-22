@@ -83,7 +83,7 @@ fn persist_marks(st: &AppState) {
         PlannerMarks { launched: sorted(&p.launched), suspend_paused: sorted(&p.suspend_paused) }
     };
     if let Err(e) = write_marks(&st.storage, &marks) {
-        eprintln!("planificateur : enregistrement des marques impossible : {e}");
+        crate::logln!("planificateur : enregistrement des marques impossible : {e}");
     }
 }
 
@@ -213,7 +213,7 @@ fn admit_held(st: &AppState) -> usize {
     let ids = match release_held(&st.storage) {
         Ok(ids) => ids,
         Err(e) => {
-            eprintln!("planificateur : passage en file impossible : {e}");
+            crate::logln!("planificateur : passage en file impossible : {e}");
             return 0;
         }
     };
@@ -319,7 +319,7 @@ pub(crate) fn on_terminal_persisted(app: &AppHandle, status: DownloadStatus, fir
     let pending = match st.storage.list() {
         Ok(list) => pending_count(&list),
         Err(e) => {
-            eprintln!("fin de file : lecture impossible : {e}");
+            crate::logln!("fin de file : lecture impossible : {e}");
             return;
         }
     };
@@ -379,10 +379,10 @@ fn enter_window(app: &AppHandle) {
     let st = app.state::<AppState>();
     admit_held(&st);
     if let Err(e) = st.storage.set_queue_paused(false) {
-        eprintln!("planificateur : reprise de la file impossible : {e}");
+        crate::logln!("planificateur : reprise de la file impossible : {e}");
     }
     if let Err(e) = requeue_after_suspend(&st) {
-        eprintln!("planificateur : reprise des éléments suspendus impossible : {e}");
+        crate::logln!("planificateur : reprise des éléments suspendus impossible : {e}");
     }
     reevaluate(app);
 }
@@ -402,7 +402,7 @@ fn exit_window(app: &AppHandle, schedule: &Schedule, launched: HashSet<String>) 
             match exit_action(d.status, handle.is_some()) {
                 ExitAction::Hold => {
                     if let Err(e) = st.storage.update_state(&id, d.downloaded_bytes, DownloadStatus::Held) {
-                        eprintln!("planificateur : mise en attente de {id} impossible : {e}");
+                        crate::logln!("planificateur : mise en attente de {id} impossible : {e}");
                     }
                 }
                 ExitAction::PauseThenHold => {

@@ -45,7 +45,7 @@ pub struct AppUpdateInfo {
 pub fn remember_resume_ids(storage: &Storage, ids: &[String]) {
     let json = serde_json::to_string(ids).unwrap_or_else(|_| "[]".to_string());
     if let Err(e) = storage.set_pref(RESUME_IDS_KEY, &json) {
-        eprintln!("mise à jour de FlashGet : liste de reprise : {e}");
+        crate::logln!("mise à jour de FlashGet : liste de reprise : {e}");
     }
 }
 
@@ -101,12 +101,17 @@ fn info_of(u: &tauri_plugin_updater::Update) -> AppUpdateInfo {
 
 /// Interroge le point d'accès ; met l'`Update` trouvée en cache pour le téléchargement.
 async fn run_check(app: &AppHandle) -> Result<Option<AppUpdateInfo>, String> {
-    let updater = app.updater().map_err(|e| {
-        eprintln!("mise à jour de FlashGet : {e}");
+    let proxy = app.state::<AppState>().storage.get_settings().map(|s| s.proxy_url).unwrap_or_default();
+    let mut builder = app.updater_builder();
+    if let Ok(url) = url::Url::parse(&proxy) {
+        builder = builder.proxy(url);
+    }
+    let updater = builder.build().map_err(|e| {
+        crate::logln!("mise à jour de FlashGet : {e}");
         CHECK_ERR().to_string()
     })?;
     let found = updater.check().await.map_err(|e| {
-        eprintln!("mise à jour de FlashGet : {e}");
+        crate::logln!("mise à jour de FlashGet : {e}");
         CHECK_ERR().to_string()
     })?;
     let st = app.state::<AppState>();
@@ -171,7 +176,7 @@ pub async fn download_app_update(app: AppHandle) -> Result<(), String> {
         )
         .await
         .map_err(|e| {
-            eprintln!("mise à jour de FlashGet : téléchargement : {e}");
+            crate::logln!("mise à jour de FlashGet : téléchargement : {e}");
             DOWNLOAD_ERR().to_string()
         })?;
     let _ = app.emit("app-update-progress", serde_json::json!({ "downloaded": bytes.len(), "total": bytes.len() }));
@@ -262,7 +267,7 @@ pub async fn install_app_update(app: AppHandle) -> Result<(), String> {
     // Sous Windows, l'installeur NSIS se lance en mode passif et le processus se termine.
     installing.disarm();
     if let Err(e) = update.install(&bytes) {
-        eprintln!("mise à jour de FlashGet : installation : {e}");
+        crate::logln!("mise à jour de FlashGet : installation : {e}");
         *st.pending_update.lock().unwrap() = Some((update, bytes));
         remember_resume_ids(&st.storage, &[]);
         requeue_ids(&st.storage, &ids);
@@ -288,7 +293,7 @@ pub fn start_app_update_check(app: AppHandle) {
                 let _ = app.emit("app-update-available", &info);
             }
             Ok(None) => {}
-            Err(e) => eprintln!("vérification de FlashGet : {e}"),
+            Err(e) => crate::logln!("vérification de FlashGet : {e}"),
         }
     });
 }

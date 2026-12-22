@@ -62,6 +62,16 @@ pub fn get_file_info(app: AppHandle, id: String) -> Result<FileInfo, String> {
     Ok(file_info(Path::new(&d.dest_path)))
 }
 
+/// Empreinte SHA-256 du fichier téléchargé.
+#[tauri::command]
+pub async fn file_sha256(app: AppHandle, id: String) -> Result<String, String> {
+    let path = std::path::PathBuf::from(find(&app, &id)?.dest_path);
+    tauri::async_runtime::spawn_blocking(move || download_core::checksum::sha256_file(&path))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| download_core::trf!("Lecture du fichier impossible : {e}", "Couldn't read the file: {e}"))
+}
+
 /// Autorise la lecture de CE fichier uniquement via le protocole d'actifs.
 #[tauri::command]
 pub fn allow_playback(app: AppHandle, id: String) -> Result<String, String> {

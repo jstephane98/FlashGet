@@ -97,6 +97,25 @@ export function NumberField({
   );
 }
 
+/** Champ texte : enregistré à la sortie du champ ou sur Entrée, sans les espaces autour. */
+export function TextField({ value, label, placeholder, resetKey, onCommit }: {
+  value: string; label: string; placeholder?: string; resetKey?: number; onCommit(v: string): void;
+}) {
+  const [text, setText] = useState(value);
+  useEffect(() => { setText(value); }, [value, resetKey]);
+  const commit = () => {
+    const v = text.trim();
+    if (v !== value) onCommit(v);
+    else setText(value);
+  };
+  return (
+    <input type="text" aria-label={label} placeholder={placeholder} value={text} spellCheck={false} autoComplete="off"
+      onChange={(e) => setText(e.target.value)} onBlur={commit}
+      onKeyDown={(e) => { if (e.key === "Enter") commit(); }}
+      className={`${FIELD} w-[240px] font-mono`} />
+  );
+}
+
 export function Select<T extends string>({
   value, label, options, onChange, disabled,
 }: {

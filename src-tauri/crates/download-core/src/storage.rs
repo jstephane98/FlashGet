@@ -476,6 +476,8 @@ impl Storage {
                 .unwrap_or(d.sub_langs),
             ytdlp_auto_update: flag("ytdlp_auto_update").unwrap_or(d.ytdlp_auto_update),
             app_update_check: flag("app_update_check").unwrap_or(d.app_update_check),
+            proxy_url: read("proxy_url").unwrap_or(d.proxy_url),
+            watch_clipboard: flag("watch_clipboard").unwrap_or(d.watch_clipboard),
         })
     }
 
@@ -507,6 +509,8 @@ impl Storage {
         put("sub_langs", serde_json::to_string(&s.sub_langs).map_err(|e| CoreError::Storage(e.to_string()))?)?;
         put("ytdlp_auto_update", b(s.ytdlp_auto_update))?;
         put("app_update_check", b(s.app_update_check))?;
+        put("proxy_url", s.proxy_url.clone())?;
+        put("watch_clipboard", b(s.watch_clipboard))?;
         Ok(())
     }
 }
@@ -881,6 +885,8 @@ mod tests {
             sub_langs: vec!["de".into(), "es".into(), "it".into()],
             ytdlp_auto_update: false,
             app_update_check: false,
+            proxy_url: "http://proxy.local:3128".into(),
+            watch_clipboard: true,
         };
         s.set_settings(&v).unwrap();
         assert_eq!(s.get_settings().unwrap(), v);
@@ -915,6 +921,7 @@ mod tests {
             f(&mut s);
             assert_eq!(validate_settings(&s), Err(msg.to_string()));
         };
+        bad(&|s| s.proxy_url = "proxy:3128".into(), "Proxy invalide : utilisez la forme http://hôte:port");
         bad(&|s| s.max_concurrent = 0, "Téléchargements simultanés : entre 1 et 10");
         bad(&|s| s.max_concurrent = 11, "Téléchargements simultanés : entre 1 et 10");
         bad(&|s| s.connections = 0, "Connexions par fichier : entre 1 et 32");

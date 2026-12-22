@@ -36,6 +36,14 @@ curl -fsSL -o /tmp/ff.sums "https://github.com/BtbN/FFmpeg-Builds/releases/downl
 tar -xJf /tmp/ff.tar.xz -C /tmp
 install -m 755 "/tmp/${FF}/bin/ffmpeg" "src-tauri/bin/ffmpeg-${TRIPLE}"
 
+echo "== Deno pour Linux (moteur JavaScript de yt-dlp, empreinte épinglée)"
+DENO_VERSION="2.9.9"
+DENO_SHA256="96d071a7efe3104f3aab665ea4cfd7be8268a9b0e1ecdb4648b0108da91dd909"
+curl -fsSL -o /tmp/deno.zip "https://github.com/denoland/deno/releases/download/v${DENO_VERSION}/deno-x86_64-unknown-linux-gnu.zip"
+echo "${DENO_SHA256}  /tmp/deno.zip" | sha256sum -c -
+python3 -m zipfile -e /tmp/deno.zip /tmp/deno
+install -m 755 /tmp/deno/deno "src-tauri/bin/deno-${TRIPLE}"
+
 echo "== Dépendances JavaScript"
 npm ci
 

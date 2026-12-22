@@ -533,9 +533,57 @@ pub fn time_range(start_s: u64, end_s: Option<u64>) -> String {
     }
 }
 
+/// Vraie cause d'un échec de yt-dlp : la dernière ligne `ERROR:`, sans ce préfixe. Les
+/// avertissements qui la précèdent souvent ne disent rien de l'échec.
+pub fn failure_cause(stderr: &str) -> Option<String> {
+    let cause = error_lines(stderr).last()?;
+    (!cause.is_empty()).then(|| cause.to_string())
+}
+
+fn error_lines(stderr: &str) -> impl Iterator<Item = &str> {
+    stderr.lines().filter_map(|l| l.trim().strip_prefix("ERROR:")).map(str::trim)
+}
+
+/// yt-dlp n'a pas pu lancer ffmpeg (absent, ou bloqué par le système).
+pub fn is_ffmpeg_failure(stderr: &str) -> bool {
+    error_lines(stderr).any(|l| {
+        let l = l.to_ascii_lowercase();
+        l.contains("ffmpeg") && (l.contains("not found") || l.contains("not installed"))
+    })
+}
+
+/// Échec qu'une nouvelle tentative ne résoudra pas.
+pub fn is_permanent_failure(stderr: &str) -> bool {
+    const PERMANENT: &[&str] = &["unsupported url", "is not a valid url", "private video", "no space left on device"];
+    is_ffmpeg_failure(stderr)
+        || error_lines(stderr).any(|l| {
+            let l = l.to_ascii_lowercase();
+            PERMANENT.iter().any(|p| l.contains(p))
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const FFMPEG_ERR: &str = "WARNING: [youtube] No supported JavaScript runtime could be found.\n\nERROR: Postprocessing: ffmpeg not found. Please install or provide the path using --ffmpeg-location\n";
+
+    #[test]
+    fn failure_cause_skips_warnings() {
+        assert!(failure_cause(FFMPEG_ERR).unwrap().starts_with("Postprocessing: ffmpeg not found"));
+        assert_eq!(failure_cause("ERROR: a\nERROR: b"), Some("b".into()));
+        assert_eq!(failure_cause("WARNING: rien"), None);
+        assert_eq!(failure_cause(""), None);
+    }
+
+    #[test]
+    fn permanent_failures() {
+        assert!(is_ffmpeg_failure(FFMPEG_ERR));
+        assert!(is_permanent_failure(FFMPEG_ERR));
+        assert!(is_permanent_failure("ERROR: Unsupported URL: https://a.fr"));
+        assert!(!is_permanent_failure("ERROR: unable to download video data: HTTP Error 503"));
+        assert!(!is_permanent_failure("WARNING: ffmpeg not found\nERROR: timed out"));
+    }
 
     const SAMPLE: &str = r#"{
         "title": "Ma vidéo",

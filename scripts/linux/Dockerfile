@@ -5,7 +5,7 @@ FROM ubuntu:22.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      build-essential curl wget file ca-certificates git pkg-config xz-utils patchelf rsync \
+      build-essential curl wget file ca-certificates git pkg-config xz-utils python3 patchelf rsync \
       libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev \
  && rm -rf /var/lib/apt/lists/*
 

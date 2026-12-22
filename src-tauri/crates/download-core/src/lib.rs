@@ -17,6 +17,8 @@ pub mod ytdlp;
 pub mod batch;
 pub mod cookies;
 pub mod planner;
+pub mod clipboard;
+pub mod checksum;
 
 use thiserror::Error;
 

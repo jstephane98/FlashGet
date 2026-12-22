@@ -67,6 +67,9 @@ export interface Settings {
   sub_langs: string[];
   ytdlp_auto_update: boolean;
   app_update_check: boolean;
+  /** `http://hôte:port` ; vide = réglage du système. */
+  proxy_url: string;
+  watch_clipboard: boolean;
 }
 
 export interface Progress {

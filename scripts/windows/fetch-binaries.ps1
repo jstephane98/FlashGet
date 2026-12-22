@@ -1,4 +1,4 @@
-﻿# Télécharge les deux programmes embarqués dans l'installeur Windows et les place dans
+﻿# Télécharge les programmes embarqués dans l'installeur Windows et les place dans
 # src-tauri/bin/ sous les noms attendus par Tauri (voir src-tauri/bin/README.md).
 #
 #   powershell -ExecutionPolicy Bypass -File scripts/windows/fetch-binaries.ps1 [-Force]
@@ -10,6 +10,8 @@
 # l'URL et l'empreinte ci-dessous.
 #
 # yt-dlp : dernière version publiée, empreinte vérifiée avec SHA2-256SUMS.
+#
+# Deno : version épinglée, signée par Deno Land. yt-dlp en a besoin pour YouTube.
 [CmdletBinding()]
 param(
   # Retélécharge même si les fichiers sont déjà présents et valides.
@@ -25,10 +27,14 @@ $FfmpegUrl = 'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-
 $FfmpegEntry = 'ffmpeg-9.1-full_build/bin/ffmpeg.exe'
 $FfmpegSha256 = '3AB4A9C404504EBFF6662D6A48661DB952F88EE7FB7D5949A711CAD7A763B2CF'
 
+$DenoUrl = 'https://github.com/denoland/deno/releases/download/v2.9.9/deno-x86_64-pc-windows-msvc.zip'
+$DenoSha256 = '0C4AF03C7512CD49FB3133539A75D4DF13359EA4DC60FBF0029C8303EC061B88'
+
 $Root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $BinDir = Join-Path $Root 'src-tauri\bin'
 $FfmpegDest = Join-Path $BinDir "ffmpeg-$Triple.exe"
 $YtdlpDest = Join-Path $BinDir "yt-dlp-$Triple.exe"
+$DenoDest = Join-Path $BinDir "deno-$Triple.exe"
 
 function Get-Sha256([string]$Path) {
   (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToUpperInvariant()
@@ -46,7 +52,7 @@ try {
     Invoke-WebRequest -Uri $FfmpegUrl -OutFile $zip -UseBasicParsing
     # tar (bsdtar, fourni avec Windows 10 et 11) n'extrait que ffmpeg.exe, sans décompresser
     # les ~700 Mo de l'archive.
-    & tar.exe -xf $zip -C $Work $FfmpegEntry
+    & "$env:SystemRoot\System32\tar.exe" -xf $zip -C $Work $FfmpegEntry
     if ($LASTEXITCODE -ne 0) { throw "Extraction de $FfmpegEntry impossible (tar a renvoyé $LASTEXITCODE)." }
     $extracted = Join-Path $Work ($FfmpegEntry -replace '/', '\')
     $actual = Get-Sha256 $extracted
@@ -55,6 +61,23 @@ try {
     }
     Copy-Item -LiteralPath $extracted -Destination $FfmpegDest -Force
     Write-Host "Installé : $FfmpegDest"
+  }
+
+  Write-Host '== Deno (2.9.9, empreinte épinglée)'
+  if (-not $Force -and (Test-Path -LiteralPath $DenoDest) -and (Get-Sha256 $DenoDest) -eq $DenoSha256) {
+    Write-Host 'Déjà présent et conforme.'
+  } else {
+    $zip = Join-Path $Work 'deno.zip'
+    Invoke-WebRequest -Uri $DenoUrl -OutFile $zip -UseBasicParsing
+    & "$env:SystemRoot\System32\tar.exe" -xf $zip -C $Work deno.exe
+    if ($LASTEXITCODE -ne 0) { throw "Extraction de deno.exe impossible (tar a renvoyé $LASTEXITCODE)." }
+    $extracted = Join-Path $Work 'deno.exe'
+    $actual = Get-Sha256 $extracted
+    if ($actual -ne $DenoSha256) {
+      throw "Empreinte de deno.exe inattendue : $actual (attendu $DenoSha256). Fichier non installé."
+    }
+    Copy-Item -LiteralPath $extracted -Destination $DenoDest -Force
+    Write-Host "Installé : $DenoDest"
   }
 
   Write-Host '== yt-dlp (dernière version, empreinte vérifiée)'

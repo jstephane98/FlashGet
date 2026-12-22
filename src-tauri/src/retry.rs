@@ -29,12 +29,13 @@ pub fn retry_delay(attempt: u32) -> Duration {
 }
 
 /// Message d'erreur final ; mentionne le nombre total de tentatives s'il y en a eu plusieurs.
+/// La première ligne est la cause (affichée dans la liste), les suivantes sont les détails.
 pub fn final_error_message(err: &str, attempt: u32) -> String {
     if attempt == 0 {
-        err.to_string()
-    } else {
-        download_core::trf!("{err} (après {} tentatives)", "{err} (after {} attempts)", attempt + 1)
+        return err.to_string();
     }
+    let (cause, details) = err.split_at(err.find('\n').unwrap_or(err.len()));
+    download_core::trf!("{cause} (après {} tentatives){details}", "{cause} (after {} attempts){details}", attempt + 1)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -116,6 +117,7 @@ mod tests {
         assert_eq!(final_error_message("network error: x", 0), "network error: x");
         assert_eq!(final_error_message("network error: x", 3), "network error: x (après 4 tentatives)");
         assert_eq!(final_error_message("e", 1), "e (après 2 tentatives)");
+        assert_eq!(final_error_message("cause\ndétail 1\ndétail 2", 1), "cause (après 2 tentatives)\ndétail 1\ndétail 2");
     }
 
     #[tokio::test]

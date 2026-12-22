@@ -101,21 +101,21 @@ pub fn start(app: AppHandle) {
         let listener = match TcpListener::bind(&addr).await {
             Ok(l) => l,
             Err(e) => {
-                eprintln!("bridge: impossible d'écouter sur {addr}: {e}");
+                crate::logln!("bridge: impossible d'écouter sur {addr}: {e}");
                 emit_status(&app);
                 return;
             }
         };
         app.state::<AppState>().bridge_listening.store(true, Ordering::Relaxed);
         emit_status(&app);
-        eprintln!("bridge: à l'écoute sur ws://{addr}");
+        crate::logln!("bridge: à l'écoute sur ws://{addr}");
         loop {
             match listener.accept().await {
                 Ok((stream, _peer)) => {
                     let app2 = app.clone();
                     tauri::async_runtime::spawn(handle_conn(app2, stream));
                 }
-                Err(e) => eprintln!("bridge: accept a échoué: {e}"),
+                Err(e) => crate::logln!("bridge: accept a échoué: {e}"),
             }
         }
     });
@@ -126,7 +126,7 @@ async fn handle_conn(app: AppHandle, stream: TcpStream) {
     let ws = match tokio_tungstenite::accept_async(stream).await {
         Ok(w) => w,
         Err(e) => {
-            eprintln!("bridge: handshake WS échoué: {e}");
+            crate::logln!("bridge: handshake WS échoué: {e}");
             return;
         }
     };

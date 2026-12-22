@@ -377,3 +377,23 @@ export function onYtdlpUpdated(cb: (p: YtdlpUpdated) => void): Promise<UnlistenF
 export function onYtdlpUpdateProgress(cb: (p: UpdateProgress) => void): Promise<UnlistenFn> {
   return listen<UpdateProgress>("ytdlp-update-progress", (e) => cb(e.payload));
 }
+
+export type EngineState = "ok" | "missing" | "blocked" | "failed";
+export interface EngineHealth { ffmpeg: EngineState; deno: EngineState }
+
+/** Vérifie que les programmes livrés avec FlashGet peuvent s'exécuter. */
+export function checkEngines(): Promise<EngineHealth> {
+  return invoke<EngineHealth>("check_engines");
+}
+
+export function fileSha256(id: string): Promise<string> {
+  return invoke<string>("file_sha256", { id });
+}
+
+export function openLog(): Promise<void> {
+  return invoke("open_log");
+}
+
+export function onClipboardLink(cb: (e: { url: string }) => void): Promise<UnlistenFn> {
+  return listen<{ url: string }>("clipboard://link", (e) => cb(e.payload));
+}

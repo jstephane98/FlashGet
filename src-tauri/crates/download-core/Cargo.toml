@@ -18,6 +18,7 @@ aes = "0.8"
 cbc = { version = "0.1", features = ["alloc"] }
 roxmltree = "0.20"
 base64 = "0.22"
+sha2 = "0.10"
 
 [dev-dependencies]
 tempfile = "3"

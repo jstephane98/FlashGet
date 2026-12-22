@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { MoreHorizontal, File, FolderOpen, Trash2, X, ChevronsUp, Minus, ChevronsDown } from "lucide-react";
+import { MoreHorizontal, ClipboardCopy, File, FolderOpen, Trash2, X, ChevronsUp, Minus, ChevronsDown } from "lucide-react";
 import type { Priority } from "../../types";
 import { t } from "../../i18n";
 
@@ -20,6 +20,7 @@ export function RowMenu({
   onPriority,
   onCancel,
   onRemove,
+  onCopyError,
 }: {
   canOpen: boolean;
   completed?: boolean;
@@ -29,6 +30,8 @@ export function RowMenu({
   onPriority: (p: Priority) => void;
   onCancel: () => void;
   onRemove: () => void;
+  /** Fourni seulement si le téléchargement est en erreur. */
+  onCopyError?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const close = (fn: () => void) => () => { setOpen(false); fn(); };
@@ -61,6 +64,11 @@ export function RowMenu({
               ))}
             </div>)}
             <div className="border-t border-border">
+              {onCopyError && (
+                <button className={ITEM} onClick={close(onCopyError)}>
+                  <span className="inline-flex items-center gap-2"><ClipboardCopy size={15} /> {t("dl.copyError")}</span>
+                </button>
+              )}
               {!completed && (
                 <button className={ITEM} onClick={close(onCancel)}>
                   <span className="inline-flex items-center gap-2"><X size={15} /> {t("dl.cancel")}</span>

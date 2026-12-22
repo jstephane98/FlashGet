@@ -14,6 +14,7 @@ export type CardActions = {
   openFile(id: string): void;
   openFolder(id: string): void;
   remove(id: string): void;
+  copyError(d: Download): void;
 };
 
 const TABS: DownloadTab[] = ["all", "active", "paused", "error"];
@@ -116,6 +117,7 @@ export function DownloadsPage({
               onOpenFile={() => actions.openFile(d.id)}
               onOpenFolder={() => actions.openFolder(d.id)}
               onRemove={() => actions.remove(d.id)}
+              onCopyError={() => actions.copyError(d)}
             />
           ))
         )}

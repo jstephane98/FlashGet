@@ -13,6 +13,7 @@ import { CompletedPage } from "./pages/CompletedPage";
 import { QueuePage } from "./pages/QueuePage";
 import { SchedulerPage } from "./pages/SchedulerPage";
 import { EndOfQueueDialog } from "./components/EndOfQueueDialog";
+import { ClipboardNotice, EngineNotice } from "./components/Notices";
 import { NewPage, type ExternalEvent } from "./pages/NewPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import type { UpdateFlags } from "./components/settings/UpdatesSection";
@@ -36,6 +37,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [external, setExternal] = useState<ExternalEvent | null>(null);
   const [startInBatch, setStartInBatch] = useState(false);
+  const [clipUrl, setClipUrl] = useState<string | null>(null);
   const extSeq = useRef(0);
   const [segs, setSegs] = useState<Record<string, { done: number; total: number }>>({});
   const [maxSpeedBps, setMaxSpeedBps] = useState(0);
@@ -90,6 +92,7 @@ export default function App() {
       showExternal({ kind: "error", url, message, captureId: capture_id ?? undefined, origin: origin ?? undefined }));
     api.getBridgeStatus().then(setBridgeStatus).catch(() => {});
     const unBridge = api.onBridgeStatus(setBridgeStatus);
+    const unClip = api.onClipboardLink(({ url }) => setClipUrl(url));
     const unApp = api.onAppUpdateAvailable((app) => setUpdates((u) => ({ ...u, app })));
     const unYtAvail = api.onYtdlpUpdateAvailable(({ latest }) => setUpdates((u) => ({ ...u, ytdlp: latest })));
     const unYtDone = api.onYtdlpUpdated((p) => {
@@ -98,6 +101,7 @@ export default function App() {
       void applyUpdated(p, () => {});
     });
     return () => {
+      unClip.then((f) => f());
       unBridge.then((f) => f()); unApp.then((f) => f()); unYtAvail.then((f) => f()); unYtDone.then((f) => f());
       un.then((f) => f());
       unProbing.then((f) => f()); unProbed.then((f) => f()); unLinkErr.then((f) => f()); unFinished.then((f) => f());
@@ -155,6 +159,7 @@ export default function App() {
     openFile: (id) => withRefresh(() => api.openFile(id)),
     openFolder: (id) => withRefresh(() => api.openFolder(id)),
     remove: (id) => withRefresh(() => api.removeFromList(id)),
+    copyError: (d) => copyText(d.error ?? "", t("dl.errorCopied")),
   };
 
   function redownload(url: string) {
@@ -162,13 +167,15 @@ export default function App() {
     showExternal({ kind: "analyze", url });
   }
 
-  function copyLink(d: Download) {
+  function copyText(text: string, done: string) {
     // Promise.resolve().then : une absence de presse-papiers devient un rejet, pas une exception.
-    Promise.resolve().then(() => navigator.clipboard.writeText(d.url)).then(
-      () => setInfo(t("lib.copied")),
+    Promise.resolve().then(() => navigator.clipboard.writeText(text)).then(
+      () => setInfo(done),
       (e) => setError(String(e)),
     );
   }
+
+  const copyLink = (d: Download) => copyText(d.url, t("lib.copied"));
 
   const stats = useMemo(() => {
     let completed = 0, active = 0, queued = 0, totalSpeed = 0;
@@ -194,6 +201,14 @@ export default function App() {
           settingsDot={!!updates.app || !!updates.ytdlp}
         />
         <main className="flex-1 flex flex-col min-w-0">
+          <EngineNotice />
+          {clipUrl && (
+            <ClipboardNotice
+              url={clipUrl}
+              onDownload={() => { showExternal({ kind: "analyze", url: clipUrl }); setClipUrl(null); }}
+              onDismiss={() => setClipUrl(null)}
+            />
+          )}
           {error && (
             <div className="flex items-start gap-2 px-3 py-2 bg-err/10 border-b border-err/40 text-sm text-err">
               <span className="flex-1 break-words">{error}</span>

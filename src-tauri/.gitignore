@@ -9,4 +9,5 @@
 # sidecar binaries (large, fetched by scripts/windows/fetch-binaries.ps1 — see bin/README.md)
 /bin/ffmpeg-*
 /bin/yt-dlp*
+/bin/deno-*
 !/bin/README.md

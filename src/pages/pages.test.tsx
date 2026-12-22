@@ -14,7 +14,7 @@ function mk(id: string, status: Download["status"], file_name: string): Download
 }
 const actions: CardActions = {
   pause: vi.fn(), resume: vi.fn(), cancel: vi.fn(), stop: vi.fn(), priority: vi.fn(),
-  openFile: vi.fn(), openFolder: vi.fn(), remove: vi.fn(),
+  openFile: vi.fn(), openFolder: vi.fn(), remove: vi.fn(), copyError: vi.fn(),
 };
 function page(downloads: Download[], over: Partial<Parameters<typeof DownloadsPage>[0]> = {}) {
   return render(
