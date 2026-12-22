@@ -31,6 +31,7 @@
 - Each file is split into several parts downloaded in parallel, up to 32 connections.
 - After a dropped connection or a server error, FlashGet retries with a growing delay and resumes where it stopped.
 - Global speed limit, many links pasted at once, and a destination folder per file type.
+- HTTP proxy, or the system setting. Optionally, FlashGet offers the links you copy.
 
 **Video and audio**
 - Over a thousand sites through [yt-dlp](https://github.com/yt-dlp/yt-dlp), updated automatically and verified with a SHA-256 checksum.
@@ -38,7 +39,7 @@
 - HLS and DASH streams, on demand or live (recorded while they air).
 
 **Stay organized**
-- A "Completed" library as a list or a grid, with thumbnails, durations and a built-in player.
+- A "Completed" library as a list or a grid, with thumbnails, durations and a built-in player. Check a file against the SHA-256 checksum given by the site.
 - A queue you reorder by drag and drop, with priorities.
 - A scheduler: time window, days, speed limit, then sleep or shut down when everything is done.
 
@@ -49,6 +50,7 @@
 **Day to day**
 - English or French, dark, light or system theme. System tray, notifications on success and failure, launch at startup.
 - Signed FlashGet updates: the app lets you know, nothing installs without your click.
+- Clear errors with details to copy, and an error log (without link parameters or credentials) to attach to a bug report.
 
 <p align="center">
   <img src="docs/presentation/assets/nouveau.webp" alt="The New page: formats found for a video, with the recommended quality" width="440">
